@@ -24,6 +24,10 @@ else
   echo 'relayAllowRemoteAccess=true' >> "$prefs"
 fi
 
+# Copied in on every start so the data directory always has the version this image expects.
+mkdir -p "$HOME/.kolmafia/relay"
+cp -R /usr/local/share/kolmafia-xpra/relay/. "$HOME/.kolmafia/relay/"
+
 caddy run --config /etc/caddy/Caddyfile --adapter caddyfile &
 
 if [ -n "$KMAIL_PASSWORD" ]; then

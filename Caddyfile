@@ -11,8 +11,8 @@
 		reverse_proxy 127.0.0.1:14500
 	}
 	handle {
-		# The relay's own / isn't the game.
-		rewrite / /game.php
+		# relay/login.js sends people on to game.php when KoLmafia is logged in.
+		rewrite / /login.php
 		# KoL serves its mobile layout when mob=1 is sent; phones get it without visiting gomobile.php.
 		@mobile header_regexp User-Agent (?i)android|iphone|ipod|ipad|mobile
 		# One Cookie line only: the relay keeps just the last Cookie header it reads.
@@ -20,12 +20,15 @@
 		reverse_proxy 127.0.0.1:60080
 	}
 
-	# The relay only listens once KoLmafia is logged in, so send people to xpra to do that.
+	# The relay is up whenever KoLmafia is running, so this is KoLmafia starting, restarting
+	# to switch version, or waiting on something in its window. The relay also drops requests
+	# for game pages while logged out, which lands here and goes back round to the login page.
 	handle_errors {
 		@relay_down {
 			expression {err.status_code} == 502
 			not path /xpra /xpra/*
 		}
-		redir @relay_down /xpra/
+		header @relay_down Content-Type "text/html; charset=utf-8"
+		respond @relay_down `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="refresh" content="3;url=/"><title>KoLmafia</title><body style="font-family: Arial, sans-serif; text-align: center; padding: 40px 16px"><p>Waiting for KoLmafia&hellip;</p><p style="font-size: 12px"><a href="/xpra/">Open the KoLmafia window</a></p></body>` 503
 	}
 }

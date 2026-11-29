@@ -16,9 +16,15 @@ Both bind to `BIND_ADDRESS` (default `127.0.0.1`). Put `8080` behind your revers
 
 KoLmafia's data directory (settings, scripts, relay, images) is bind-mounted from `KOLMAFIA_DIR`, so an existing one can be used as-is. Downloaded KoLmafia jars go in the separate `jars` volume. Set `PUID`/`PGID` to the owner of the data directory.
 
+## Logging in
+
+While KoLmafia is logged out, `/` is a login page served through the relay. It lists the characters KoLmafia has a stored password for, has a dev server checkbox, and switches KoLmafia version. Anyone without a stored password logs in once from the KoLmafia window with "Save password" ticked.
+
+It's a relay override, `relay/login.js`, so it only replaces KoL's login screen. It and `relay/kolmafia-xpra/` are copied into the data directory on every start, replacing any `login.js` already there.
+
 ## Versions
 
-The KoLmafia version is chosen from inside the session: the "KoLmafia version" button in the browser, Start → KoLmafia → KoLmafia Version in Linux/Windows Xpra clients, or Server → Run Command → `kolmafia-version` on macOS. It defaults to tracking the latest release, and offers to update when a new one comes out.
+The KoLmafia version is chosen from the login page, or from inside the session: the "KoLmafia version" button in the browser, Start → KoLmafia → KoLmafia Version in Linux/Windows Xpra clients, or Server → Run Command → `kolmafia-version` on macOS. It defaults to tracking the latest release, and offers to update when a new one comes out.
 
 ## Options
 

@@ -9,6 +9,10 @@ state="$jars/version"
 running="$XDG_RUNTIME_DIR/kolmafia.running"
 pidfile="$XDG_RUNTIME_DIR/kolmafia.pid"
 dismissed="$XDG_RUNTIME_DIR/kolmafia.dismissed"
+# Shared with relay/login.js, which can only read and write files in KoLmafia's data directory.
+web_state="$HOME/.kolmafia/data/kolmafia-xpra.json"
+web_request="$HOME/.kolmafia/data/kolmafia-xpra-version-request.txt"
+web_progress="$HOME/.kolmafia/data/kolmafia-xpra-progress.json"
 
 mkdir -p "$jars"
 
@@ -31,11 +35,26 @@ cached() {
   ls "$jars" | sed -n 's/^KoLmafia-\([0-9]*\)\.jar$/\1/p' | sort -n
 }
 
+# Replaced whole so KoLmafia, which caches data files by modification time, never reads half of it.
+progress() {
+  mkdir -p "$(dirname "$web_progress")"
+  printf '%s\n' "$1" > "$web_progress.part" && mv "$web_progress.part" "$web_progress"
+}
+
 fetch() {
   jar="$jars/KoLmafia-$1.jar"
   [ -f "$jar" ] && return 0
   echo "Downloading KoLmafia r$1"
-  curl -fsSL -o "$jar.part" "$repo/releases/download/r$1/KoLmafia-$1.jar" || {
+  url="$repo/releases/download/r$1/KoLmafia-$1.jar"
+  total=$(curl -fsSIL "$url" | tr -d '\r' | awk 'tolower($1) == "content-length:" { n = $2 } END { print n + 0 }')
+  curl -fsSL -o "$jar.part" "$url" &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    got=$(stat -c %s "$jar.part" 2>/dev/null || echo 0)
+    progress "{\"state\":\"downloading\",\"rev\":\"$1\",\"done\":$got,\"total\":$total}"
+    sleep 0.5
+  done
+  wait "$pid" || {
     rm -f "$jar.part"
     return 1
   }
@@ -51,11 +70,74 @@ set_version() {
   restart
 }
 
+releases() {
+  curl -fsSL "$api/releases?per_page=50" \
+    | jq -r '.[] | select(.assets | any(.name | endswith(".jar"))) | "\(.tag_name | ltrimstr("r"))\t\(.published_at[0:10])"'
+}
+
+# Characters KoLmafia has a stored password for, which are the only ones login.js can log in.
+# Both are per-user prefs KoLmafia keeps in the global file, keyed by lowercased name.
+saved_users() {
+  global="$HOME/.kolmafia/settings/GLOBAL_prefs.txt"
+  sed -n 's/^saveState\.\([^=]*\)=..*/\1/p' "$global" 2>/dev/null | while read -r user; do
+    name=$(sed -n "s/^displayName\.$user=//p" "$global")
+    echo "${name:-$(echo "$user" | tr _ ' ')}"
+  done
+}
+
+write_web_state() {
+  mkdir -p "$(dirname "$web_state")"
+  list=$(releases)
+  {
+    printf '%s\n' "$list" | awk -F'\t' 'NF { print $1 "\t" $2 }'
+    cached | awk '{ print $1 "\t" }'
+  } | sort -t"$(printf '\t')" -k1,1nr -u \
+    | jq -R -s \
+      --arg running "$1" --arg latest "$2" --arg selected "$(selected)" \
+      --arg jars "$(cached | tr '\n' ' ')" \
+      --arg users "$(saved_users)" '
+        ($jars | split(" ") | map(select(. != ""))) as $cached
+        | {
+            running: $running, latest: $latest, selected: $selected,
+            users: ($users | split("\n") | map(select(. != ""))),
+            versions: [split("\n")[] | select(. != "") | split("\t")
+              | {rev: .[0], date: (.[1] // ""), downloaded: (.[0] as $r | $cached | index($r) != null)}]
+              | unique_by(.rev) | sort_by(.rev | tonumber) | reverse
+          }' > "$web_state.part" \
+    && mv "$web_state.part" "$web_state"
+}
+
+watch_web_requests() {
+  while sleep 2; do
+    [ -f "$web_request" ] || continue
+    choice=$(tr -d '[:space:]' < "$web_request")
+    rm -f "$web_request"
+    case $choice in
+      latest) ;;
+      "" | *[!0-9]*) continue ;;
+    esac
+    echo "Switching to $choice from the login page"
+    want=$choice
+    [ "$want" = latest ] && want=$(latest_release)
+    if [ -z "$want" ]; then
+      progress '{"state":"failed","message":"Could not reach GitHub to find the latest release."}'
+      continue
+    fi
+    # Downloaded before stopping KoLmafia, so it's only down for the restart and its relay can
+    # show the download's progress meanwhile.
+    if ! fetch "$want"; then
+      progress "{\"state\":\"failed\",\"message\":\"Could not download r$want.\"}"
+      continue
+    fi
+    progress "{\"state\":\"restarting\",\"rev\":\"$want\"}"
+    set_version "$choice"
+  done
+}
+
 pick() {
   current=$(cat "$running" 2>/dev/null)
   latest=$(latest_release)
-  releases=$(curl -fsSL "$api/releases?per_page=50" \
-    | jq -r '.[] | select(.assets | any(.name | endswith(".jar"))) | "\(.tag_name | ltrimstr("r"))\t\(.published_at[0:10])"')
+  releases=$(releases)
 
   seen=""
   set -- latest "" "Always run the newest release${latest:+ (r$latest)}"
@@ -108,6 +190,8 @@ watch() {
   while sleep "${KOLMAFIA_UPDATE_INTERVAL:-900}"; do
     latest=$(latest_release)
     current=$(cat "$running" 2>/dev/null)
+    # So the login page notices new releases without waiting for a restart.
+    [ -n "$latest" ] && [ -n "$current" ] && write_web_state "$current" "$latest"
     [ -n "$latest" ] && [ -n "$current" ] && [ "$current" -lt "$latest" ] || continue
     [ "$(cat "$dismissed" 2>/dev/null)" = "$latest" ] && continue
     offer_update "$current" "$latest"
@@ -116,6 +200,7 @@ watch() {
 
 launch() {
   watch &
+  watch_web_requests &
   while true; do
     sel=$(selected)
     latest=$(latest_release)
@@ -141,7 +226,11 @@ launch() {
     if [ -n "$latest" ] && [ "$want" -lt "$latest" ] && [ "$(cat "$dismissed" 2>/dev/null)" != "$latest" ]; then
       offer_update "$want" "$latest" &
     fi
-    java -Dsun.java2d.uiScale="${KOLMAFIA_UI_SCALE:-1}" ${JAVA_OPTS:-} -jar "$jars/KoLmafia-$want.jar" &
+    write_web_state "$want" "$latest"
+    progress '{}'
+    # The startup script brings the relay up before login, so login.js can be the login screen.
+    java -Dsun.java2d.uiScale="${KOLMAFIA_UI_SCALE:-1}" ${JAVA_OPTS:-} -jar "$jars/KoLmafia-$want.jar" \
+      kolmafia-xpra/startup.ash &
     echo $! > "$pidfile"
     wait $!
   done

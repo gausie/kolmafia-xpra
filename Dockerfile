@@ -44,6 +44,7 @@ COPY fonts.conf /etc/fonts/local.conf
 COPY --from=gio-browse /src/libgiobrowse.so /usr/local/lib/gio/modules/
 COPY --from=kmail-bridge /kmail-bridge /usr/local/bin/
 COPY Caddyfile /etc/caddy/Caddyfile
+COPY kolmafia-relay/ /usr/local/share/kolmafia-xpra/relay/
 COPY html5/default-settings.txt /etc/xpra/html5-client/
 COPY html5/kolmafia.js html5/kolmafia.css /usr/share/xpra/www/
 RUN sed -i 's|</head>|<link rel="stylesheet" href="kolmafia.css" /><script src="kolmafia.js"></script></head>|' \
