@@ -7,6 +7,7 @@ const {
   fileToBuffer,
   formFields,
   getProperty,
+  myHash,
   myName,
   setProperty,
   write,
@@ -44,7 +45,7 @@ function login(name, devServer) {
   setProperty("useDevServer", devServer ? "true" : "false");
   // KoLmafia can't take a password from here, only use one it has stored.
   const output = cliExecuteOutput(`login ${name}`);
-  if (myName()) return null;
+  if (loggedIn()) return null;
   return output.replace(/<[^>]*>/g, "").trim() || "Login failed.";
 }
 
@@ -310,12 +311,18 @@ function switchedMessage(state, requested) {
   return `Couldn't switch to r${want}, so KoLmafia is running r${state.running}.`;
 }
 
+// The same test as status.ash. A login that fails, like one KoLmafia makes by itself during
+// rollover, clears the hash but leaves the name, and game.php can't load without a session.
+function loggedIn() {
+  return myName() !== "" && myHash() !== "";
+}
+
 module.exports.main = function () {
   const fields = formFields();
   // The page's script asks for JSON. Without JavaScript the forms post normally.
   const json = fields.format === "json";
 
-  if (myName()) {
+  if (loggedIn()) {
     if (json) return write(JSON.stringify({ ok: true, message: null }));
     return redirect("/game.php");
   }
