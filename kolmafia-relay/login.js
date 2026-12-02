@@ -10,6 +10,7 @@ const {
   myHash,
   myName,
   setProperty,
+  visitUrl,
   write,
 } = require("kolmafia");
 
@@ -117,9 +118,13 @@ document.querySelector("form[data-action=login]")?.addEventListener("submit", as
     () => ({ ok: false, message: "Couldn't reach KoLmafia." }),
   );
   posted.then(() => (done = true));
+  // The login command logs out first. Until it has, status can still be the old session that
+  // sent people here.
+  let loggedOut = false;
   while (!done) {
     const s = await status();
-    if (s && s.loggedIn) {
+    if (s && !s.loggedIn) loggedOut = true;
+    if (s && s.loggedIn && loggedOut) {
       setBusy(form, true, "Logged in. Loading the game\u2026");
       location.href = "/game.php";
       return;
@@ -317,17 +322,30 @@ function loggedIn() {
   return myName() !== "" && myHash() !== "";
 }
 
+// After some rollovers KoLmafia still has a name and hash but can't load game.php, and Caddy's
+// waiting page would send people straight back to it forever. A request through the relay fails
+// the same way, and if the session has just expired, KoLmafia logs in again first.
+function sessionWorks() {
+  try {
+    return !!JSON.parse(visitUrl("api.php?what=status&for=kolmafia-xpra", false)).pwd;
+  } catch (e) {
+    return false;
+  }
+}
+
 module.exports.main = function () {
   const fields = formFields();
   // The page's script asks for JSON. Without JavaScript the forms post normally.
   const json = fields.format === "json";
 
-  if (loggedIn()) {
-    if (json) return write(JSON.stringify({ ok: true, message: null }));
-    return redirect("/game.php");
-  }
-
   let message = null;
+
+  // A login goes ahead regardless, since that's the way out of a session that doesn't work.
+  if (loggedIn() && fields.action !== "login") {
+    if (json) return write(JSON.stringify({ ok: true, message: null }));
+    if (sessionWorks()) return redirect("/game.php");
+    message = `KoLmafia lost its session as ${myName()}. Log in again.`;
+  }
 
   if (fields.action === "login") {
     message = login(fields.user, fields.devserver === "1");
