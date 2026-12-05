@@ -198,8 +198,15 @@ function page(state, message) {
   const outdated =
     state.latest && state.running && String(state.latest) !== String(state.running);
 
+  // The same global pref KoLmafia's own login window preselects from. The list uses display
+  // names, which can differ in case, or fall back to the pref key with underscores for spaces.
+  const norm = (n) => n.toLowerCase().replace(/_/g, " ");
+  const lastUser = norm(getProperty("lastUsername"));
   const userOptions = users
-    .map((u) => `<option value="${escape(u)}">${escape(u)}</option>`)
+    .map((u) => {
+      const sel = norm(u) === lastUser ? " selected" : "";
+      return `<option value="${escape(u)}"${sel}>${escape(u)}</option>`;
+    })
     .join("");
 
   const versionOptions = [
