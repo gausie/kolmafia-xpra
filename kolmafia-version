@@ -6,6 +6,7 @@ api=https://api.github.com/repos/kolmafia/kolmafia
 # Kept out of .kolmafia so a synced data directory doesn't carry every downloaded jar.
 jars="$HOME/jars"
 state="$jars/version"
+last="$jars/last-run"
 running="$XDG_RUNTIME_DIR/kolmafia.running"
 pidfile="$XDG_RUNTIME_DIR/kolmafia.pid"
 dismissed="$XDG_RUNTIME_DIR/kolmafia.dismissed"
@@ -59,6 +60,18 @@ fetch() {
     return 1
   }
   mv "$jar.part" "$jar"
+}
+
+# Keeps the jar being started and the one it replaces, so switching back is instant. Installs
+# from before this was tracked have no record of what ran last, so they're pruned on their next
+# switch rather than now.
+prune() {
+  prev=$(cat "$last" 2>/dev/null)
+  echo "$1" > "$last"
+  [ -n "$prev" ] && [ "$prev" != "$1" ] || return 0
+  for rev in $(cached); do
+    [ "$rev" = "$1" ] || [ "$rev" = "$prev" ] || rm -f "$jars/KoLmafia-$rev.jar"
+  done
 }
 
 restart() {
@@ -223,6 +236,7 @@ launch() {
 
     echo "Starting KoLmafia r$want"
     echo "$want" > "$running"
+    prune "$want"
     if [ -n "$latest" ] && [ "$want" -lt "$latest" ] && [ "$(cat "$dismissed" 2>/dev/null)" != "$latest" ]; then
       offer_update "$want" "$latest" &
     fi
