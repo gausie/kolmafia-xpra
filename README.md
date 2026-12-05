@@ -14,6 +14,8 @@ Or skip the build and pull `ghcr.io/gausie/kolmafia-xpra:latest` (amd64 and arm6
 
 Both bind to `BIND_ADDRESS` (default `127.0.0.1`). Put `8080` behind your reverse proxy and auth on a single hostname. Native clients can also go through it with `xpra attach wss://kol.example.com/xpra/`.
 
+The compose file labels the container for [What's Up Docker](https://getwud.github.io/wud/). WUD only updates it automatically if you've configured a docker or docker-compose trigger. Updating restarts the container and interrupts whatever KoLmafia is doing.
+
 KoLmafia's data directory (settings, scripts, relay, images) is bind-mounted from `KOLMAFIA_DIR`, so an existing one can be used as-is. Downloaded KoLmafia jars go in the separate `jars` volume. Set `PUID`/`PGID` to the owner of the data directory.
 
 ## Logging in

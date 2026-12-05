@@ -26,6 +26,10 @@ services:
       - ${KOLMAFIA_DIR:-./data}:/home/kolmafia/.kolmafia
       - jars:/home/kolmafia/jars
     shm_size: 256m
+    labels:
+      # The published tags move with every build, so What's Up Docker has to compare digests.
+      wud.watch: "true"
+      wud.watch.digest: "true"
 
 volumes:
   jars:
